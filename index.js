@@ -6,13 +6,14 @@ const {
 const pornhub = require('pornhub');
 const axios = require('axios');
 const pino = require('pino');
-const qrcode = require('qrcode-terminal');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
 // --- Configuration ---
+const PAIR_PHONE = (process.env.PAIR_PHONE || '94751150234').replace(/\D/g, '');
+const YT_DLP_PROXY = (process.env.YT_DLP_PROXY || '').trim();
 const DEFAULT_QUALITY = '360p';
 const MAX_VIDEO_BYTES = 85 * 1024 * 1024; // ~85MB WhatsApp safety limit
 const DOWNLOAD_TIMEOUT_MS = 180000;
@@ -53,20 +54,33 @@ function downloadVideoWithYtDlp(videoUrl, quality, outPath) {
   const maxHeight = HEIGHT_MAP[quality] || 360;
   const formatSelector = `bestvideo[height<=${maxHeight}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${maxHeight}]+bestaudio/best[height<=${maxHeight}][ext=mp4]/best[height<=${maxHeight}]/best`;
 
+  const args = [
+    '--no-playlist',
+    '--no-warnings',
+    '--user-agent',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    '--referer',
+    'https://www.pornhub.com/',
+  ];
+
+  if (YT_DLP_PROXY) {
+    args.push('--proxy', YT_DLP_PROXY);
+  }
+
+  args.push(
+    '--merge-output-format',
+    'mp4',
+    '-f',
+    formatSelector,
+    '-o',
+    outPath,
+    videoUrl
+  );
+
   return new Promise((resolve, reject) => {
     execFile(
       'yt-dlp',
-      [
-        '--no-playlist',
-        '--no-warnings',
-        '--merge-output-format',
-        'mp4',
-        '-f',
-        formatSelector,
-        '-o',
-        outPath,
-        videoUrl,
-      ],
+      args,
       { timeout: DOWNLOAD_TIMEOUT_MS },
       (err, stdout, stderr) => {
         if (stderr) console.error('yt-dlp stderr:', stderr);
@@ -215,23 +229,46 @@ async function handleDownload(sock, msg, sender, rawArgs) {
 }
 
 // --- Bot Initialization ---
+let pairCodeRequested = false;
+
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState('./auth_info');
 
   const sock = makeWASocket({
     auth: state,
     logger: pino({ level: 'silent' }),
+    printQRInTerminal: false,
   });
 
   sock.ev.on('creds.update', saveCreds);
 
-  sock.ev.on('connection.update', (update) => {
-    const { connection, lastDisconnect, qr } = update;
+  // Registered නැති අවස්ථාවක Pair Code ඉල්ලීම
+  if (!state.creds.registered && !pairCodeRequested) {
+    pairCodeRequested = true;
 
-    if (qr) {
-      console.log('Scan this QR code with WhatsApp:');
-      qrcode.generate(qr, { small: true });
+    if (!PAIR_PHONE || PAIR_PHONE.length < 8) {
+      console.error(
+        'PAIR_PHONE සකසා නැත. Country code සමඟ number එක දාන්න (උදා: 947XXXXXXXX).'
+      );
+    } else {
+      setTimeout(async () => {
+        try {
+          const code = await sock.requestPairingCode(PAIR_PHONE);
+          const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
+          console.log(`\n====================================`);
+          console.log(`WhatsApp Pair Code: ${formatted}`);
+          console.log(`Phone Number: +${PAIR_PHONE}`);
+          console.log(`====================================\n`);
+        } catch (err) {
+          console.error('Pairing code error:', err);
+          pairCodeRequested = false;
+        }
+      }, 2500);
     }
+  }
+
+  sock.ev.on('connection.update', (update) => {
+    const { connection, lastDisconnect } = update;
 
     if (connection === 'close') {
       const shouldReconnect =
