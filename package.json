@@ -1,21 +1,21 @@
-
 {
-  "name": "mrfg-ai-lite",
+  "name": "ph-wa-bot",
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@google/genai": "^3.6.1",
-    "@whiskeysockets/baileys": "^7.0.0-rc14",
-    "dotenv": "^18.0.10",
+    "@whiskeysockets/baileys": "^7.1.1",
+    "axios": "^1.22.0",
+    "manaofc-adult-api": "^2.0.0",
     "pino": "^10.4.0",
+    "pornhub": "^0.6.0",
     "qrcode-terminal": "^0.12.0"
   }
 }
