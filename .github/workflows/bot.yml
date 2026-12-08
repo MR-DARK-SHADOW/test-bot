@@ -1,30 +1,36 @@
-
-name: Pake Pala AI Bot
+name: WhatsApp Bot
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
 
 jobs:
-  run-bot:
+  bot:
     runs-on: ubuntu-latest
     timeout-minutes: 350
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          node-version: '20'
+          cache: 'npm'
 
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Setup Environment
+      - name: Install ffmpeg and yt-dlp
         run: |
-          echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg curl
+          sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
+          sudo chmod a+rx /usr/local/bin/yt-dlp
+          yt-dlp --version
+          ffmpeg -version | head -n 1
 
-      - name: Start Pake Pala AI
-        run: npm start
+      - name: Install dependencies
+        run: npm install
+
+      - name: Start bot
+        run: node index.js
