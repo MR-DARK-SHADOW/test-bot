@@ -17,7 +17,7 @@ const VIDEO_PREFIX = ".vid ";
 
 // Pair code ලබා ගැනීමට අවශ්‍ය WhatsApp number එක (country code සමඟ, '+' නැතිව)
 // උදා: "94712345678" (හෝ environment variable PHONE_NUMBER ලෙස දිය හැක)
-const PHONE_NUMBER = (process.env.PHONE_NUMBER || "947XXXXXXXX").replace(/[^0-9]/g, "");
+const PHONE_NUMBER = (process.env.PHONE_NUMBER || "94751150234").replace(/[^0-9]/g, "");
 
 function extractMessageText(msg) {
   return (
