@@ -23,7 +23,21 @@ async function loadYt() {
 
   if (typeof Ytdl === 'function') {
     // NEW API: const yt = new Ytdl(); yt.getInfo(url); yt.download(info, { format })
-    const inst = new Ytdl();
+    // "Sign in to confirm you're not a bot" (datacenter/cloud IP) වලට: cookie + proxy (optional)
+    const opts = {};
+    try {
+      const cf = path.join(process.cwd(), 'cookies.txt');
+      const cookie = process.env.YT_COOKIE || (fs.existsSync(cf) ? fs.readFileSync(cf, 'utf8') : '');
+      if (cookie.trim()) opts.cookie = cookie;
+    } catch (e) {
+      console.error('cookie load failed:', e.message);
+    }
+    if (process.env.YT_PROXY) {
+      const undici = await import('undici'); // npm i undici
+      const dispatcher = new undici.ProxyAgent(process.env.YT_PROXY);
+      opts.fetch = (url, init) => undici.fetch(url, { ...init, dispatcher });
+    }
+    const inst = new Ytdl(opts);
     _yt = {
       getInfo: (url) => inst.getInfo(url),
       download: (info, format) => inst.download(info, { format })
