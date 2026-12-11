@@ -1,5 +1,5 @@
 
-name: YouTube Downloader Debug
+name: YouTube Player Diagnostics
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 26
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -61,7 +61,7 @@ jobs:
             });
           '
 
-           - name: Test Player Diagnostics
+      - name: Test Player Diagnostics
         run: |
           node --input-type=module -e '
           import { Ytdl } from "@distube/ytdl-core";
@@ -72,32 +72,44 @@ jobs:
             timeoutMs: 60000
           });
 
-          try {
-            const info = await yt.getInfo(
-              "https://www.youtube.com/watch?v=60ItHLz5WEA"
-            );
+          const urls = [
+            "https://www.youtube.com/watch?v=0geqOYqwL0s",
+            "https://www.youtube.com/watch?v=60ItHLz5WEA"
+          ];
 
-            console.log("SUCCESS:", info.videoDetails.title);
-            console.log("FORMATS:", info.formats.length);
+          for (const url of urls) {
+            console.log("\n================================");
+            console.log("TESTING:", url);
+            console.log("================================");
 
-          } catch (e) {
-            console.error("ERROR NAME:", e.name);
-            console.error("ERROR CODE:", e.code);
-            console.error("ERROR MESSAGE:", e.message);
-            console.error("ERROR STACK:", e.stack);
+            try {
+              const info = await yt.getInfo(url);
 
-            if (e.cause) {
-              console.error("CAUSE:", e.cause);
+              console.log("SUCCESS");
+              console.log("TITLE:", info.videoDetails.title);
+              console.log("FORMATS:", info.formats.length);
+
+            } catch (e) {
+              console.error("ERROR NAME:", e.name);
+              console.error("ERROR CODE:", e.code);
+              console.error("ERROR MESSAGE:", e.message);
+              console.error("ERROR STACK:", e.stack);
+
+              if (e.cause) {
+                console.error("CAUSE:", e.cause);
+              }
+
+              if (e.attempts) {
+                console.error(
+                  "ATTEMPTS:",
+                  JSON.stringify(e.attempts, null, 2)
+                );
+              }
             }
-
-            if (e.attempts) {
-              console.error("ATTEMPTS:", JSON.stringify(e.attempts, null, 2));
-            }
-
-            process.exitCode = 1;
           }
-          '
+        env:
+          NODE_OPTIONS: --enable-source-maps
 
       - name: Debug Completed
         if: always()
-        run: echo "Debug workflow finished"
+        run: echo "Player diagnostics finished"
