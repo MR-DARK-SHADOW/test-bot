@@ -1,7 +1,45 @@
-      - name: Debug Node and Packages
+
+name: YouTube Bot Debug
+
+on:
+  workflow_dispatch:
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Node and NPM Versions
         run: |
           node -v
           npm -v
-          npm list @distube/ytdl-core
-          npm list yt-search
-          npm list ffmpeg-static
+
+      - name: Package Versions
+        run: |
+          npm list @distube/ytdl-core || true
+          npm list yt-search || true
+          npm list ffmpeg-static || true
+          npm list youtubei.js || true
+
+      - name: FFmpeg Check
+        run: |
+          node -e "console.log(require('ffmpeg-static'))"
+
+      - name: YouTube Plugin Check
+        run: |
+          node --check plugins/youtube.js
+
+      - name: Debug Complete
+        run: echo "All debug checks completed"
