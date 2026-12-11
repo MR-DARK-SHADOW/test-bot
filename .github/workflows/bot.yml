@@ -15,7 +15,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
 
       - name: Install Dependencies
@@ -40,6 +40,30 @@ jobs:
       - name: YouTube Plugin Check
         run: |
           node --check plugins/youtube.js
+
+                - name: Test YouTube Info
+        run: |
+          node --input-type=module -e '
+          import { Ytdl } from "@distube/ytdl-core";
+
+          const yt = new Ytdl({
+            lang: "en",
+            country: "US"
+          });
+
+          try {
+            const info = await yt.getInfo(
+              "https://www.youtube.com/watch?v=0geqOYqwL0s"
+            );
+
+            console.log("SUCCESS:", info.videoDetails.title);
+            console.log("FORMATS:", info.formats.length);
+          } catch (error) {
+            console.error("ERROR:", error.code);
+            console.error("MESSAGE:", error.message);
+            process.exitCode = 1;
+          }
+          '
 
       - name: Debug Complete
         run: echo "All debug checks completed"
