@@ -1,29 +1,7 @@
-name: WhatsApp Bot
-
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 */6 * * *'
-
-jobs:
-  bot:
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-     
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Start bot
-        run: node index.js
+      - name: Debug Node and Packages
+        run: |
+          node -v
+          npm -v
+          npm list @distube/ytdl-core
+          npm list yt-search
+          npm list ffmpeg-static
