@@ -1,5 +1,5 @@
 
-name: YouTube Bot Debug
+name: YouTube Downloader Debug
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 26
         uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -21,34 +21,55 @@ jobs:
       - name: Install Dependencies
         run: npm install
 
-      - name: Node and NPM Versions
+      - name: Environment Information
         run: |
+          echo "=== NODE ==="
           node -v
+          echo "=== NPM ==="
           npm -v
+          echo "=== OS ==="
+          uname -a
 
       - name: Package Versions
         run: |
           npm list @distube/ytdl-core || true
           npm list yt-search || true
           npm list ffmpeg-static || true
-          npm list youtubei.js || true
 
       - name: FFmpeg Check
         run: |
-          node -e "console.log(require('ffmpeg-static'))"
+          node -e "console.log('FFmpeg:', require('ffmpeg-static'))"
 
-      - name: YouTube Plugin Check
+      - name: Plugin Syntax Check
         run: |
           node --check plugins/youtube.js
 
-                - name: Test YouTube Info
+      - name: Test YouTube Search
+        run: |
+          node -e '
+          const yts = require("yt-search");
+
+          yts("Alan Walker Faded")
+            .then(r => {
+              console.log("SEARCH SUCCESS");
+              console.log("Title:", r.videos[0]?.title);
+              console.log("URL:", r.videos[0]?.url);
+            })
+            .catch(e => {
+              console.error("SEARCH FAILED:", e.message);
+              process.exitCode = 1;
+            });
+          '
+
+      - name: Test YouTube Info
         run: |
           node --input-type=module -e '
           import { Ytdl } from "@distube/ytdl-core";
 
           const yt = new Ytdl({
             lang: "en",
-            country: "US"
+            country: "US",
+            timeoutMs: 30000
           });
 
           try {
@@ -56,14 +77,17 @@ jobs:
               "https://www.youtube.com/watch?v=0geqOYqwL0s"
             );
 
-            console.log("SUCCESS:", info.videoDetails.title);
-            console.log("FORMATS:", info.formats.length);
+            console.log("YOUTUBE INFO SUCCESS");
+            console.log("Title:", info.videoDetails.title);
+            console.log("Formats:", info.formats.length);
           } catch (error) {
-            console.error("ERROR:", error.code);
-            console.error("MESSAGE:", error.message);
+            console.error("YOUTUBE INFO FAILED");
+            console.error("Code:", error.code);
+            console.error("Message:", error.message);
             process.exitCode = 1;
           }
           '
 
-      - name: Debug Complete
-        run: echo "All debug checks completed"
+      - name: Debug Completed
+        if: always()
+        run: echo "Debug workflow finished"
