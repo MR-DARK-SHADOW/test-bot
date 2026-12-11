@@ -61,7 +61,7 @@ jobs:
             });
           '
 
-      - name: Test YouTube Info
+           - name: Test Player Diagnostics
         run: |
           node --input-type=module -e '
           import { Ytdl } from "@distube/ytdl-core";
@@ -69,21 +69,31 @@ jobs:
           const yt = new Ytdl({
             lang: "en",
             country: "US",
-            timeoutMs: 30000
+            timeoutMs: 60000
           });
 
           try {
             const info = await yt.getInfo(
-              "https://www.youtube.com/watch?v=0geqOYqwL0s"
+              "https://www.youtube.com/watch?v=60ItHLz5WEA"
             );
 
-            console.log("YOUTUBE INFO SUCCESS");
-            console.log("Title:", info.videoDetails.title);
-            console.log("Formats:", info.formats.length);
-          } catch (error) {
-            console.error("YOUTUBE INFO FAILED");
-            console.error("Code:", error.code);
-            console.error("Message:", error.message);
+            console.log("SUCCESS:", info.videoDetails.title);
+            console.log("FORMATS:", info.formats.length);
+
+          } catch (e) {
+            console.error("ERROR NAME:", e.name);
+            console.error("ERROR CODE:", e.code);
+            console.error("ERROR MESSAGE:", e.message);
+            console.error("ERROR STACK:", e.stack);
+
+            if (e.cause) {
+              console.error("CAUSE:", e.cause);
+            }
+
+            if (e.attempts) {
+              console.error("ATTEMPTS:", JSON.stringify(e.attempts, null, 2));
+            }
+
             process.exitCode = 1;
           }
           '
