@@ -1,21 +1,20 @@
 {
-  "name": "ph-wa-bot",
+  "name": "yt-whatsapp-bot",
   "version": "1.0.0",
-  "description": "",
+  "description": "WhatsApp multi-device bot (Baileys) with YouTube search/video/audio downloader",
   "main": "index.js",
   "scripts": {
-    "start": "node index.mjs"
+    "start": "node index.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "@distube/ytdl-core": "^5.2.2",
-    "@hapi/boom": "^10.0.1",
-    "@whiskeysockets/baileys": "^7.2.0",
-    "pino": "^10.4.0",
+    "@whiskeysockets/baileys": "latest",
+    "ffmpeg-static": "^5.2.0",
+    "pino": "^9.0.0",
     "qrcode-terminal": "^0.12.0",
-    "yt-search": "^2.13.1"
+    "yt-search": "^2.12.1"
   }
 }
