@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const http = require('http')
 const pino = require('pino')
+const crypto = require('crypto')
 const QRCode = require('qrcode')
 const config = require('./config')
 const { commands } = require('./lib/command')
@@ -12,7 +13,20 @@ for (const file of fs.readdirSync(path.join(__dirname, 'plugins'))) {
   if (file.endsWith('.js')) require('./plugins/' + file)
 }
 
-http.createServer((req, res) => res.writeHead(200).end('OK')).listen(config.PORT)
+// random secret path, so only someone who can read the log can see the QR
+const qrPath = `/qr-${crypto.randomBytes(12).toString('hex')}`
+const domain = process.env.KOYEB_PUBLIC_DOMAIN
+const qrLink = domain ? `https://${domain}${qrPath}` : qrPath
+let currentQR = null
+
+http.createServer(async (req, res) => {
+  if (req.url !== qrPath) return res.writeHead(200).end('OK')
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+  const body = currentQR
+    ? `<img src="${await QRCode.toDataURL(currentQR, { width: 320, margin: 4 })}">`
+    : '<h2>No QR right now (connected or waiting)</h2>'
+  res.end(`<meta http-equiv="refresh" content="5">${body}`)
+}).listen(config.PORT)
 
 async function start() {
   const baileys = await import('baileys')
@@ -35,9 +49,16 @@ async function start() {
   conn.ev.on('creds.update', saveCreds)
 
   conn.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (qr) console.log(await QRCode.toString(qr, { type: 'terminal', small: true }))
-    if (connection === 'open') console.log('Connected')
+    if (qr) {
+      currentQR = qr
+      console.log(`Scan QR here: ${qrLink}`)
+    }
+    if (connection === 'open') {
+      currentQR = null
+      console.log('Connected')
+    }
     if (connection === 'close') {
+      currentQR = null
       const reason = lastDisconnect?.error?.output?.statusCode
       console.log('Connection closed:', reason)
       if (reason === baileys.DisconnectReason.loggedOut) fs.rmSync(SESSION_DIR, { recursive: true, force: true })
