@@ -1,337 +1,84 @@
+const fs = require('fs')
+const path = require('path')
+const http = require('http')
+const pino = require('pino')
+const config = require('./config')
+const { commands } = require('./lib/command')
 
-const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    DisconnectReason
-} = require('@whiskeysockets/baileys');
+if (!config.PHONE_NUMBER) {
+  console.error('PHONE_NUMBER environment variable is required (example: 94771234567)')
+  process.exit(1)
+}
 
-const ytdl = require('youtube-dl-exec');
-const qrcode = require('qrcode-terminal');
-const pino = require('pino');
+const SESSION_DIR = path.join(__dirname, 'session')
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+for (const file of fs.readdirSync(path.join(__dirname, 'plugins'))) {
+  if (file.endsWith('.js')) require('./plugins/' + file)
+}
 
-const DOWNLOAD_DIR = path.join(__dirname, 'downloads');
-const AUTH_DIR = path.join(__dirname, 'auth_info');
+http.createServer((req, res) => res.writeHead(200).end('OK')).listen(config.PORT)
 
-fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
-fs.mkdirSync(AUTH_DIR, { recursive: true });
+async function start() {
+  const baileys = await import('baileys')
+  const makeWASocket = baileys.makeWASocket || baileys.default
+  let auth = await baileys.useMultiFileAuthState(SESSION_DIR)
+  if (!auth.state.creds.account) {
+    // not linked yet: drop any half-finished pairing data
+    fs.rmSync(SESSION_DIR, { recursive: true, force: true })
+    auth = await baileys.useMultiFileAuthState(SESSION_DIR)
+  }
+  const { state, saveCreds } = auth
+  let codeRequested = false
+  const logger = pino({ level: 'silent' })
 
-const PREFIX = '.';
-const MAX_FILE_SIZE = 64 * 1024 * 1024;
+  const conn = makeWASocket({
+    auth: { creds: state.creds, keys: baileys.makeCacheableSignalKeyStore(state.keys, logger) },
+    logger,
+    browser: baileys.Browsers.macOS('Chrome')
+  })
 
-const YTDL_OPTIONS = {
-    jsRuntimes: 'node',
-    remoteComponents: 'ejs:github'
-};
+  conn.ev.on('creds.update', saveCreds)
 
-// Prevent duplicate message processing in this process
-const processedMessages = new Set();
-
-function isValidYouTubeUrl(url) {
-    try {
-        const parsed = new URL(url);
-
-        return [
-            'youtube.com',
-            'www.youtube.com',
-            'm.youtube.com',
-            'youtu.be',
-            'www.youtu.be'
-        ].includes(parsed.hostname);
-    } catch {
-        return false;
+  conn.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && !state.creds.account && !codeRequested) {
+      codeRequested = true
+      try {
+        const code = await conn.requestPairingCode(config.PHONE_NUMBER)
+        console.log(`PAIR CODE: ${code.match(/.{1,4}/g).join('-')}`)
+      } catch (e) {
+        console.error('Pair code error:', e.message)
+      }
     }
-}
-
-function getFileSize(filePath) {
-    return fs.statSync(filePath).size;
-}
-
-async function downloadVideo(url, fileId) {
-    const output = path.join(DOWNLOAD_DIR, `${fileId}.%(ext)s`);
-
-    await ytdl(url, {
-        ...YTDL_OPTIONS,
-        output,
-
-        format:
-            'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]',
-
-        mergeOutputFormat: 'mp4',
-        noPlaylist: true,
-        
-        restrictFilenames: true,
-        socketTimeout: 60,
-        retries: 3,
-        fragmentRetries: 3
-    });
-
-    const finalPath = path.join(DOWNLOAD_DIR, `${fileId}.mp4`);
-
-    if (!fs.existsSync(finalPath)) {
-        throw new Error(
-            'MP4 file was not created. Check available formats and FFmpeg.'
-        );
+    if (connection === 'open') console.log('Connected')
+    if (connection === 'close') {
+      const reason = lastDisconnect?.error?.output?.statusCode
+      console.log('Connection closed:', reason)
+      if (reason === baileys.DisconnectReason.loggedOut) fs.rmSync(SESSION_DIR, { recursive: true, force: true })
+      setTimeout(() => start().catch(console.error), 5000)
     }
+  })
 
-    return finalPath;
-}
+  conn.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return
+    for (const mek of messages) {
+      try {
+        const from = mek.key.remoteJid
+        const msg = mek.message?.ephemeralMessage?.message || mek.message
+        if (!msg || from === 'status@broadcast') continue
+        const body = msg.conversation || msg.extendedTextMessage?.text || ''
+        if (!body.startsWith(config.PREFIX)) continue
 
-async function downloadAudio(url, fileId) {
-    const output = path.join(DOWNLOAD_DIR, `${fileId}.%(ext)s`);
+        const [name, ...args] = body.slice(config.PREFIX.length).trim().split(/\s+/)
+        const command = commands.find(c => c.pattern === name.toLowerCase() || c.alias?.includes(name.toLowerCase()))
+        if (!command) continue
 
-    await ytdl(url, {
-        ...YTDL_OPTIONS,
-        output,
-        format: 'bestaudio/best',
-        extractAudio: true,
-        audioFormat: 'mp3',
-        audioQuality: 5,
-        noPlaylist: true,
-       
-        socketTimeout: 60,
-        retries: 3,
-        fragmentRetries: 3
-    });
-
-    const finalPath = path.join(DOWNLOAD_DIR, `${fileId}.mp3`);
-
-    if (!fs.existsSync(finalPath)) {
-        throw new Error('MP3 file was not created.');
+        const reply = text => conn.sendMessage(from, { text }, { quoted: mek })
+        command.handler(conn, mek, mek, { from, q: args.join(' '), args, reply }).catch(console.error)
+      } catch (e) {
+        console.error(e)
+      }
     }
-
-    return finalPath;
+  })
 }
 
-async function startBot() {
-    const { state, saveCreds } =
-        await useMultiFileAuthState(AUTH_DIR);
-
-    const sock = makeWASocket({
-        auth: state,
-        logger: pino({ level: 'silent' }),
-        browser: ['YT Downloader', 'Chrome', '1.0.0'],
-        markOnlineOnConnect: false,
-        syncFullHistory: false
-    });
-
-    sock.ev.on('creds.update', saveCreds);
-
-    sock.ev.on('connection.update', (update) => {
-        const { connection, lastDisconnect, qr } = update;
-
-        if (qr) {
-            console.log('\nScan this QR using WhatsApp:\n');
-            qrcode.generate(qr, { small: true });
-        }
-
-        if (connection === 'open') {
-            console.log('✅ WhatsApp Bot Connected!');
-        }
-
-        if (connection === 'close') {
-            const statusCode =
-                lastDisconnect?.error?.output?.statusCode;
-
-            if (statusCode !== DisconnectReason.loggedOut) {
-                console.log('Connection closed. Reconnecting...');
-
-                setTimeout(() => {
-                    startBot().catch(console.error);
-                }, 3000);
-            } else {
-                console.log(
-                    'Logged out. Delete auth_info and scan again.'
-                );
-            }
-        }
-    });
-
-    sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return;
-
-        for (const msg of messages) {
-            try {
-                if (!msg.message || msg.key.fromMe) continue;
-
-                const messageId = msg.key.id;
-
-                if (!messageId || processedMessages.has(messageId)) {
-                    continue;
-                }
-
-                processedMessages.add(messageId);
-
-                if (processedMessages.size > 1000) {
-                    const first = processedMessages.values().next().value;
-                    processedMessages.delete(first);
-                }
-
-                const jid = msg.key.remoteJid;
-
-                if (!jid || jid.endsWith('@g.us')) continue;
-
-                const text =
-                    msg.message.conversation ||
-                    msg.message.extendedTextMessage?.text ||
-                    '';
-
-                const parts = text.trim().split(/\s+/);
-
-                const command = (parts[0] || '').toLowerCase();
-                const url = parts[1];
-
-                if (!command.startsWith(PREFIX)) continue;
-
-                if (command === '.help') {
-                    await sock.sendMessage(jid, {
-                        text:
-`🎬 YT Downloader Bot
-
-Commands:
-
-.help
-.yt URL
-.video URL
-.audio URL
-
-Examples:
-.video https://youtu.be/VIDEO_ID
-.audio https://youtu.be/VIDEO_ID
-
-Video quality: Up to 720p`
-                    });
-
-                    continue;
-                }
-
-                if (command === '.yt') {
-                    if (!url || !isValidYouTubeUrl(url)) {
-                        await sock.sendMessage(jid, {
-                            text: '❌ Valid YouTube URL එකක් එවන්න.'
-                        });
-
-                        continue;
-                    }
-
-                    await sock.sendMessage(jid, {
-                        text: '🔎 Video information ලබාගනිමින්...'
-                    });
-
-                    const info = await ytdl(url, {
-                        ...YTDL_OPTIONS,
-                        dumpSingleJson: true,
-                      
-                        noPlaylist: true,
-                        skipDownload: true
-                    });
-
-                    const duration = info.duration
-                        ? `${Math.floor(info.duration / 60)}:${String(
-                            info.duration % 60
-                        ).padStart(2, '0')}`
-                        : 'Unknown';
-
-                    await sock.sendMessage(jid, {
-                        text:
-`🎬 ${info.title || 'Unknown'}
-
-👤 Channel: ${info.uploader || 'Unknown'}
-⏱ Duration: ${duration}
-👁 Views: ${info.view_count ?? 'Unknown'}`
-                    });
-
-                    continue;
-                }
-
-                if (command === '.video' || command === '.audio') {
-                    if (!url || !isValidYouTubeUrl(url)) {
-                        await sock.sendMessage(jid, {
-                            text: '❌ Valid YouTube URL එකක් එවන්න.'
-                        });
-
-                        continue;
-                    }
-
-                    const fileId = crypto.randomUUID();
-                    let filePath;
-
-                    try {
-                        await sock.sendMessage(jid, {
-                            text: command === '.video'
-                                ? '⬇️ Video download වෙමින් පවතී...'
-                                : '🎵 Audio download වෙමින් පවතී...'
-                        });
-
-                        if (command === '.video') {
-                            filePath = await downloadVideo(url, fileId);
-                        } else {
-                            filePath = await downloadAudio(url, fileId);
-                        }
-
-                        const size = getFileSize(filePath);
-
-                        if (size > MAX_FILE_SIZE) {
-                            throw new Error(
-                                'File is larger than the bot upload limit.'
-                            );
-                        }
-
-                        if (command === '.video') {
-                            await sock.sendMessage(jid, {
-                                video: fs.readFileSync(filePath),
-                                mimetype: 'video/mp4',
-                                fileName: `${fileId}.mp4`,
-                                caption: '✅ Video Download Complete'
-                            });
-                        } else {
-                            await sock.sendMessage(jid, {
-                                audio: fs.readFileSync(filePath),
-                                mimetype: 'audio/mpeg',
-                                fileName: `${fileId}.mp3`,
-                                ptt: false
-                            });
-                        }
-
-                    } catch (error) {
-                        console.error(
-                            'Download error:',
-                            error.stderr || error.message || error
-                        );
-
-                        await sock.sendMessage(jid, {
-                            text:
-                                '❌ Download failed.\n\n' +
-                                (error.stderr || error.message || 'Unknown error')
-                        });
-
-                    } finally {
-                        if (filePath && fs.existsSync(filePath)) {
-                            fs.unlinkSync(filePath);
-                        }
-
-                        // Remove any leftover temporary files
-                        for (const file of fs.readdirSync(DOWNLOAD_DIR)) {
-                            if (file.startsWith(fileId)) {
-                                fs.rmSync(
-                                    path.join(DOWNLOAD_DIR, file),
-                                    { force: true }
-                                );
-                            }
-                        }
-                    }
-
-                    continue;
-                }
-
-            } catch (error) {
-                console.error('Message error:', error);
-            }
-        }
-    });
-}
-
-startBot().catch(console.error);
+start().catch(e => { console.error(e); process.exit(1) })
