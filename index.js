@@ -50,9 +50,10 @@ async function start() {
 
   conn.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr) {
-      currentQR = qr
-      console.log(`Scan QR here: ${qrLink}`)
-    }
+  currentQR = qr
+  console.log('WhatsApp QR Code:')
+  console.log(qr)
+}
     if (connection === 'open') {
       currentQR = null
       console.log('Connected')
