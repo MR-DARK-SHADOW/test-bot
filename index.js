@@ -2,13 +2,9 @@ const fs = require('fs')
 const path = require('path')
 const http = require('http')
 const pino = require('pino')
+const QRCode = require('qrcode')
 const config = require('./config')
 const { commands } = require('./lib/command')
-
-if (!config.PHONE_NUMBER) {
-  console.error('PHONE_NUMBER environment variable is required (example: 94771234567)')
-  process.exit(1)
-}
 
 const SESSION_DIR = path.join(__dirname, 'session')
 
@@ -28,7 +24,6 @@ async function start() {
     auth = await baileys.useMultiFileAuthState(SESSION_DIR)
   }
   const { state, saveCreds } = auth
-  let codeRequested = false
   const logger = pino({ level: 'silent' })
 
   const conn = makeWASocket({
@@ -40,15 +35,7 @@ async function start() {
   conn.ev.on('creds.update', saveCreds)
 
   conn.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (qr && !state.creds.account && !codeRequested) {
-      codeRequested = true
-      try {
-        const code = await conn.requestPairingCode(config.PHONE_NUMBER)
-        console.log(`PAIR CODE: ${code.match(/.{1,4}/g).join('-')}`)
-      } catch (e) {
-        console.error('Pair code error:', e.message)
-      }
-    }
+    if (qr) console.log(await QRCode.toString(qr, { type: 'terminal', small: true }))
     if (connection === 'open') console.log('Connected')
     if (connection === 'close') {
       const reason = lastDisconnect?.error?.output?.statusCode
