@@ -2,7 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const http = require('http')
 const pino = require('pino')
-const QRCode = require('qrcode')
+const QRCode = require('qrcode-terminal')
 const config = require('./config')
 const { commands } = require('./lib/command')
 
